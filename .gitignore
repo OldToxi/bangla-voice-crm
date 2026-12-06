@@ -1,0 +1,15 @@
+# Secrets: the API key lives here. NEVER commit it. Copy .env.example to .env instead.
+.env
+.env.*
+!.env.example
+
+# Python environment, caches, temp files
+.venv/
+.cache/
+__pycache__/
+*.pyc
+
+# Local demo database, call transcripts and test results
+data/
+*.sqlite3
+*.log

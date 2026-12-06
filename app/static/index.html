@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anwar Cement · AI Call Centre (prototype)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"></div>
+      <div>
+        <div class="brand-name">Anwar Cement</div>
+        <div class="brand-sub">Customer Call Centre · AI agent prototype</div>
+      </div>
+    </div>
+    <div class="call-status" id="callStatus" data-state="idle">
+      <span class="dot"></span><span id="callStatusText">Idle</span><span class="timer" id="callTimer"></span>
+    </div>
+    <div class="top-meta">
+      <span class="chip" id="activeChip">0 active calls</span>
+      <span class="chip" id="modelChip">model …</span>
+      <span class="chip chip-warn">Sample data</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- LEFT: caller -->
+    <section class="panel caller-panel">
+      <h2 class="panel-title">Incoming caller</h2>
+      <label class="field">
+        <span class="field-label">Simulate a call from</span>
+        <select id="personaSelect"></select>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Microphone</span>
+        <select id="micSelect"><option value="">Default microphone</option></select>
+      </label>
+
+      <button class="call-btn" id="callBtn" data-state="idle">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>
+        <span id="callBtnText">Call Anwar Cement</span>
+      </button>
+
+      <div class="meters">
+        <div class="meter-row">
+          <span class="meter-label">You</span>
+          <div class="meter"><div class="meter-fill" id="micMeter"></div></div>
+        </div>
+        <div class="meter-row">
+          <span class="meter-label">Mitu</span>
+          <div class="speaking" id="agentSpeaking"><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <p class="hint">Use headphones so the agent does not hear itself through your speakers.</p>
+
+      <h2 class="panel-title">Caller profile (CRM)</h2>
+      <div class="caller-card" id="callerCard">
+        <div class="muted">Loading…</div>
+      </div>
+    </section>
+
+    <!-- CENTER: conversation -->
+    <section class="panel convo-panel">
+      <div class="panel-head">
+        <h2 class="panel-title">Live conversation</h2>
+        <span class="muted small" id="callIdLabel"></span>
+      </div>
+      <div class="transcript" id="transcript">
+        <div class="empty" id="emptyState">
+          <p class="empty-title">Pick a caller and press <b>Call Anwar Cement</b>.</p>
+          <p class="muted">Mitu answers in Bangla, English or Banglish, looks up the CRM, and creates tickets, orders and callbacks. Everything appears here live.</p>
+        </div>
+      </div>
+      <form class="typebar" id="typeForm" autocomplete="off">
+        <input id="typeInput" type="text" placeholder="Type as the caller (Bangla, Banglish or English) — during a call" disabled>
+        <button type="submit" id="typeBtn" disabled>Send</button>
+      </form>
+    </section>
+
+    <!-- RIGHT: tabs -->
+    <section class="panel side-panel">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="usage" role="tab">Usage &amp; limits</button>
+        <button class="tab" data-tab="activity" role="tab">CRM activity <span class="badge" id="activityBadge" hidden></span></button>
+        <button class="tab" data-tab="ideas" role="tab">Try saying</button>
+      </nav>
+
+      <div class="tab-body" id="tab-usage">
+        <div class="cost-hero">
+          <div class="muted small">Estimated cost today</div>
+          <div class="cost-big"><span id="costTodayUsd">$0.0000</span><span class="cost-bdt" id="costTodayBdt">৳0.00</span></div>
+          <div class="muted small" id="tierNote"></div>
+        </div>
+
+        <div class="gauge-block">
+          <div class="gauge-head"><span>Tokens per minute (input)</span><span class="mono" id="tpmText">0 / 65,000</span></div>
+          <div class="gauge"><div class="gauge-fill" id="tpmFill"></div></div>
+          <div class="muted small">Your free-tier limit. Each turn sends the whole conversation so far, so long calls use more.</div>
+        </div>
+
+        <div class="gauge-block">
+          <div class="gauge-head"><span>Monthly budget</span><span class="mono" id="budgetText">$0 / $10</span></div>
+          <div class="gauge"><div class="gauge-fill" id="budgetFill"></div></div>
+        </div>
+
+        <div class="stat-grid">
+          <div class="stat"><div class="stat-label">This call</div><div class="stat-value mono" id="callTokens">–</div><div class="stat-sub" id="callCost"></div></div>
+          <div class="stat"><div class="stat-label">Today</div><div class="stat-value mono" id="todayTokens">0</div><div class="stat-sub" id="todaySub"></div></div>
+          <div class="stat"><div class="stat-label">This month</div><div class="stat-value mono" id="monthTokens">0</div><div class="stat-sub" id="monthSub"></div></div>
+          <div class="stat"><div class="stat-label">Avg cost / call</div><div class="stat-value mono" id="avgCall">–</div><div class="stat-sub">today</div></div>
+        </div>
+
+        <table class="limits">
+          <tbody>
+            <tr><th>Requests / minute</th><td id="rpmLimit">Unlimited</td></tr>
+            <tr><th>Requests / day</th><td id="rpdLimit">Unlimited</td></tr>
+            <tr><th>Input / output this month</th><td class="mono" id="ioMonth">0 / 0</td></tr>
+            <tr><th>Audio share of input</th><td class="mono" id="audioShare">–</td></tr>
+          </tbody>
+        </table>
+        <p class="footnote" id="priceNote"></p>
+      </div>
+
+      <div class="tab-body" id="tab-activity" hidden>
+        <div id="activityLists"></div>
+      </div>
+
+      <div class="tab-body" id="tab-ideas" hidden>
+        <div id="ideas"></div>
+      </div>
+    </section>
+  </main>
+
+  <audio id="agentAudio" autoplay></audio>
+  <script src="/static/app.js"></script>
+</body>
+</html>

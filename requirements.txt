@@ -1,0 +1,9 @@
+pipecat-ai[google,webrtc,silero]==1.18.0
+google-genai==3.7.0
+fastapi==0.165.2
+uvicorn==0.55.0
+python-dotenv==1.2.4
+loguru==0.7.3
+# used by the test scripts in tests/
+aiohttp==3.14.5
+numpy==2.5.5
