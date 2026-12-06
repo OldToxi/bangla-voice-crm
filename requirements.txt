@@ -1,4 +1,4 @@
-pipecat-ai[google,webrtc,silero]==1.18.0
+﻿pipecat-ai[google,webrtc]==1.18.0
 google-genai==3.7.0
 fastapi==0.165.2
 uvicorn==0.55.0

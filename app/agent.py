@@ -33,6 +33,9 @@ from pipecat.services.google.gemini_live.llm import ContextWindowCompressionPara
 from pipecat.services.llm_service import FunctionCallParams
 from pipecat.transports.base_transport import TransportParams
 from pipecat.transports.smallwebrtc.transport import SmallWebRTCTransport
+from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
+
+import wsaudio
 from pipecat.workers.runner import WorkerRunner
 
 import crm_db
@@ -453,15 +456,29 @@ class Tap(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-async def run_call(webrtc_connection, caller_phone: str, client_id: str | None = None):
+async def run_ws_call(websocket, caller_phone: str, client_id: str | None = None):
+    """Call audio over a WebSocket (default in the browser; works behind HTTPS proxies)."""
+    transport = FastAPIWebsocketTransport(
+        websocket=websocket,
+        params=FastAPIWebsocketParams(
+            audio_in_enabled=True, audio_out_enabled=True, add_wav_header=False,
+            audio_in_sample_rate=wsaudio.IN_RATE, audio_out_sample_rate=wsaudio.OUT_RATE,
+            serializer=wsaudio.BrowserPCMSerializer(),
+        ),
+    )
+    await run_call(None, caller_phone, client_id, transport=transport)
+
+
+async def run_call(webrtc_connection, caller_phone: str, client_id: str | None = None, transport=None):
     crm_db.init_db()
     phone = crm_db.normalize_phone(caller_phone) or "01300000999"
     call = {"id": None, "phone": phone, "client_id": client_id, "transcript": [], "started": datetime.now()}
 
-    transport = SmallWebRTCTransport(
-        webrtc_connection=webrtc_connection,
-        params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
-    )
+    if transport is None:  # WebRTC (kept for local tests)
+        transport = SmallWebRTCTransport(
+            webrtc_connection=webrtc_connection,
+            params=TransportParams(audio_in_enabled=True, audio_out_enabled=True),
+        )
 
     model = (os.getenv("GEMINI_LIVE_MODEL") or "").strip()
     settings = dict(

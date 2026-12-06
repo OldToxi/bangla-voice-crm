@@ -21,8 +21,12 @@ from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, StreamingResponse
+import hashlib
+import hmac
+from urllib.parse import parse_qs
+
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
@@ -32,7 +36,7 @@ load_dotenv(APP_DIR.parent / ".env", override=True)
 from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, SmallWebRTCRequestHandler  # noqa: E402
 
 import crm_db  # noqa: E402
-from agent import ACTIVE_CALLS, run_call  # noqa: E402
+from agent import ACTIVE_CALLS, run_call, run_ws_call  # noqa: E402
 from tracker import bus, tracker  # noqa: E402
 
 webrtc = SmallWebRTCRequestHandler()
@@ -51,10 +55,102 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 
+# ---------------------------------------------------------------- access gate
+# Set APP_PASSWORD on a public server so strangers can't use your Gemini quota or see the CRM.
+# Empty (default, local use) = open.
+APP_PASSWORD = os.getenv("APP_PASSWORD", "")
+_SECRET = (os.getenv("SESSION_SECRET") or hashlib.sha256(f"desk:{APP_PASSWORD}".encode()).hexdigest()).encode()
+_TOKEN = hmac.new(_SECRET, b"desk-ok", hashlib.sha256).hexdigest()
+OPEN_PATHS = {"/login", "/healthz"}
+
+
+def _authed(cookies) -> bool:
+    return not APP_PASSWORD or hmac.compare_digest(cookies.get("desk", ""), _TOKEN)
+
+
+@app.middleware("http")
+async def gate(request: Request, call_next):
+    if request.url.path not in OPEN_PATHS and not _authed(request.cookies):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"error": "login required"}, status_code=401)
+        return RedirectResponse("/login", status_code=303)
+    return await call_next(request)
+
+
+LOGIN_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anwar Cement · Call desk</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f3f1;color:#1a1a18;font:14px/20px "IBM Plex Sans",system-ui,sans-serif}
+form{width:320px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0 0 12px;font-size:16px;font-weight:600}h1 span{font-weight:400;color:#74746d;margin-left:8px}
+input{height:44px;padding:0 16px;border:1px solid rgba(26,26,24,.16);border-radius:12px;font:inherit;background:#fff}
+button{height:44px;border:0;border-radius:12px;background:#1a1a18;color:#fff;font:inherit;font-weight:500;cursor:pointer}
+p{margin:0;color:#c2372d;font-size:13px}</style></head><body>
+<form method="post" action="/login"><h1>Anwar Cement<span>Call desk</span></h1>
+<input type="password" name="password" placeholder="Password" autofocus required>__ERR__<button>Open</button></form></body></html>"""
+
+
+@app.get("/login")
+async def login_page():
+    return HTMLResponse(LOGIN_HTML.replace("__ERR__", ""))
+
+
+@app.post("/login")
+async def login(request: Request):
+    password = parse_qs((await request.body()).decode()).get("password", [""])[0]
+    if not APP_PASSWORD or hmac.compare_digest(password, APP_PASSWORD):
+        resp = RedirectResponse("/", status_code=303)
+        secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        resp.set_cookie("desk", _TOKEN, httponly=True, samesite="lax", secure=secure, max_age=30 * 24 * 3600)
+        return resp
+    return HTMLResponse(LOGIN_HTML.replace("__ERR__", "<p>Wrong password</p>"), status_code=401)
+
+
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True}
+
+
+@app.websocket("/api/call")
+async def ws_call(ws: WebSocket, caller: str = "", client: str | None = None):
+    """One call: browser microphone PCM in, Mitu's voice PCM out (see wsaudio.py)."""
+    if not _authed(ws.cookies):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    await run_ws_call(ws, caller, client)
+
 
 @app.get("/")
 async def index():
-    return FileResponse(APP_DIR / "static" / "index.html")
+    """Serve the page with versioned asset URLs, so browsers never run stale CSS/JS after an update."""
+    html = (APP_DIR / "static" / "index.html").read_text(encoding="utf-8")
+    for asset in ("styles.css", "app.js"):
+        v = int((APP_DIR / "static" / asset).stat().st_mtime)
+        html = html.replace(f"/static/{asset}", f"/static/{asset}?v={v}")
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+@app.websocket("/api/ws")
+async def ws_events(ws: WebSocket, client: str | None = None):
+    """Live events for one browser tab. A WebSocket, not SSE: SSE holds one of the browser's
+    6 connections per site open, and a few open tabs then starve every other request."""
+    if not _authed(ws.cookies):
+        await ws.close(code=4401)
+        return
+    await ws.accept()
+    q = bus.subscribe(client)
+    try:
+        await ws.send_text(json.dumps({"type": "hello", "snapshot": tracker.snapshot(client)}, ensure_ascii=False))
+        while True:
+            try:
+                ev = await asyncio.wait_for(q.get(), timeout=20)
+            except asyncio.TimeoutError:
+                ev = {"type": "ping"}
+            await ws.send_text(json.dumps(ev, ensure_ascii=False, default=str))
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        bus.unsubscribe(q)
 
 
 @app.post("/api/offer")
@@ -147,5 +243,6 @@ async def activity():
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "7870"))
-    logger.info(f"Anwar Cement AI call centre prototype: http://localhost:{port}")
-    uvicorn.run(app, host="localhost", port=port, log_level="warning")
+    host = os.getenv("HOST", "localhost")  # 0.0.0.0 inside Docker
+    logger.info(f"Anwar Cement call desk: http://{host}:{port}" + ("  (password protected)" if APP_PASSWORD else ""))
+    uvicorn.run(app, host=host, port=port, log_level="warning", proxy_headers=True, forwarded_allow_ips="*")

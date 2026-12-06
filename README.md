@@ -22,6 +22,14 @@ Open http://localhost:7870 (Chrome/Edge), choose a caller, press **Call Anwar Ce
 Other commands: `.\run.ps1 crm` (print tickets/transcripts), `.\run.ps1 reset` (fresh sample data),
 `.\run.ps1 models` (check live models for your key).
 
+## Deploy (Dokploy or any Docker host)
+- Build from the `Dockerfile` (port **7870**, health check `/healthz`).
+- Environment: everything from `.env.example`. **Set `GOOGLE_API_KEY` and `APP_PASSWORD` in the server's
+  environment settings, never in the repo.**
+- Mount a volume on `/srv/data` to keep the demo CRM and call history across deploys.
+- Needs **HTTPS** (browsers only allow the microphone on https or localhost). Call audio runs over a WebSocket
+  on the same address, so no UDP ports or TURN server are needed behind a reverse proxy.
+
 ## The page
 - Left: pick which customer is "calling" (dealer, retailer, contractor, home builder, engineer, unknown) and see their CRM profile.
 - Centre: live transcript, plus every CRM action the agent takes (click to see the data it got).
