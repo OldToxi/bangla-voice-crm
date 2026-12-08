@@ -247,8 +247,11 @@ async function startCall() {
       }
     };
     ws.onclose = (e) => {
-      if (e.code === 4401) location.href = "/login";
+      if (e.code === 4401) { location.href = "/login"; return; }
+      const failed = e.code >= 4500;
+      if (failed) addMark(`Call failed: ${e.reason || "server error"}`, true);
       endCall();
+      if (failed) setStatus("error", "Failed");
     };
   } catch (e) {
     console.error(e);

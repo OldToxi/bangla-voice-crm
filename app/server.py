@@ -117,7 +117,15 @@ async def ws_call(ws: WebSocket, caller: str = "", client: str | None = None):
         await ws.close(code=4401)
         return
     await ws.accept()
-    await run_ws_call(ws, caller, client)
+    if not os.getenv("GOOGLE_API_KEY", "").strip():
+        await ws.close(code=4503, reason="Server has no GOOGLE_API_KEY set")
+        return
+    try:
+        await run_ws_call(ws, caller, client)
+    except Exception as e:  # surface the reason on the page instead of a silent hang-up
+        print("call failed:", repr(e), flush=True)
+        try: await ws.close(code=4500, reason=str(e)[:120])
+        except Exception: pass
 
 
 @app.get("/")
