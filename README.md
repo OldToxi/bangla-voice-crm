@@ -72,6 +72,18 @@ Unconfirmed drafts are cancelled when the call ends.
 Question → first audio: ~0.8–1.3 s (CRM lookups ~0.3 s slower). For spoken input add the end-of-speech wait
 `VAD_SILENCE_MS` (800 ms). Raise it if callers get cut off mid-sentence, lower it for snappier replies.
 
+## Company-sized data (speed test)
+Set `CRM_DATASET=real` to run on a CRM sized like a mid-size cement brand (~1.2 million tonnes a year):
+47k customers (450 distributors, 5,500 retailers, 2,200 contractors, 1,200 engineers, 38k individuals),
+5,967 shops in the dealer finder across all 64 districts, ~180k orders over 3 years, ~170k payments, ~15k tickets,
+~120k past calls. All generated (`app/seed_real.py`, about 10 s on first start); the 5 demo callers keep their
+scripted orders. `demo` and `real` use separate files, so switching back loses nothing.
+
+Measured (`tests/bench_crm.py`, `tests/test_latency_ws.py`):
+- every CRM lookup stays under 1 ms (median) at this size thanks to the indexes; without them the caller card
+  took ~210 ms
+- voice delay with a CRM lookup is ~1.0-1.4 s either way: the time is Gemini, not the database
+
 ## Testing without a microphone
 During a call, type into the box under the conversation to speak as the caller.
 `tests/` has end-to-end scripts (concurrency, latency, orders, guardrail); `app/eval_compare.py` compares

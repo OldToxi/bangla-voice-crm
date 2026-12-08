@@ -7,11 +7,27 @@ the functions in this module.
 
 import json
 import math
+import os
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "anwar_crm.sqlite3"
+# CRM_DATASET=demo (default): 5 sample callers, a handful of orders.
+# CRM_DATASET=real: the same 5 callers inside a company-sized CRM (~47k customers, ~250k orders; see seed_real.py).
+DATASET = os.getenv("CRM_DATASET", "demo").strip().lower()
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / (
+    "anwar_crm_real.sqlite3" if DATASET == "real" else "anwar_crm.sqlite3")
+
+INDEXES = """
+CREATE INDEX IF NOT EXISTS ix_orders_customer ON orders(customer_id, ordered_at);
+CREATE INDEX IF NOT EXISTS ix_orders_by ON orders(created_by);
+CREATE INDEX IF NOT EXISTS ix_payments_customer ON payments(customer_id, paid_on);
+CREATE INDEX IF NOT EXISTS ix_tickets_phone ON tickets(customer_phone, status);
+CREATE INDEX IF NOT EXISTS ix_dealers_district ON dealers(lower(district));
+CREATE INDEX IF NOT EXISTS ix_calls_phone ON calls(caller_phone, id);
+CREATE INDEX IF NOT EXISTS ix_usage_ts ON usage(ts);
+CREATE INDEX IF NOT EXISTS ix_usage_call ON usage(call_id);
+"""
 
 
 # ------------------------------------------------------------------ helpers
@@ -198,6 +214,10 @@ def init_db() -> None:
             pass  # column already exists
         if conn.execute("SELECT COUNT(*) FROM customers").fetchone()[0] == 0:
             _seed(conn)
+            if DATASET == "real":
+                import seed_real
+                seed_real.seed(conn)
+        conn.executescript(INDEXES)
 
 
 def _seed(conn: sqlite3.Connection) -> None:
@@ -367,7 +387,7 @@ def find_dealers(district: str, upazila: str | None = None) -> list[dict]:
         rows = _rows(
             conn.execute(
                 "SELECT shop_name, owner, phone, district, upazila, address, stock_status, opens FROM dealers "
-                "WHERE lower(district) = lower(?)",
+                "WHERE lower(district) = lower(?) ORDER BY stock_status <> 'in stock', id",
                 (district.strip(),),
             )
         )
@@ -417,8 +437,11 @@ def place_order(phone: str, product_code: str, bags: int, delivery_address: str 
         credit_warning = f"Exceeds available credit ({cust['available_credit_bdt']} BDT): needs payment or credit approval."
         note += " " + credit_warning
     with _connect() as conn:
-        n = conn.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
-        oid = f"AC-{50300 + n}"
+        last = conn.execute("SELECT id FROM orders ORDER BY rowid DESC LIMIT 1").fetchone()
+        n = int("".join(ch for ch in (last[0] if last else "") if ch.isdigit()) or 50300) + 1
+        while conn.execute("SELECT 1 FROM orders WHERE id = ?", (f"AC-{n}",)).fetchone():
+            n += 1
+        oid = f"AC-{n}"
         conn.execute(
             "INSERT INTO orders (id, customer_id, product_code, bags, amount_bdt, status, delivery_address, source_depot, "
             "ordered_at, eta, note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -607,7 +630,7 @@ def usage_totals(since_ts: float, call_id: int | None = None) -> dict:
 
 def personas() -> list[dict]:
     with _connect() as conn:
-        rows = _rows(conn.execute("SELECT name, phone, type, business_name, district FROM customers ORDER BY id"))
+        rows = _rows(conn.execute("SELECT name, phone, type, business_name, district FROM customers ORDER BY id LIMIT 5"))
     rows.append({"name": "New / unknown caller", "phone": "01300000999", "type": "unknown", "business_name": None, "district": None})
     return rows
 

@@ -18,7 +18,7 @@ RUN mkdir -p data
 VOLUME ["/srv/data"]
 EXPOSE 7870
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:7870/healthz', timeout=4).status == 200 else 1)"
 
 WORKDIR /srv/app
