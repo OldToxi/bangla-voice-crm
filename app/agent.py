@@ -245,6 +245,9 @@ This is a prototype using sample data.
 LANGUAGE
 - Callers speak Bangla, English or a mix (Banglish). Reply in the caller's style; mix English technical words (slab, column, order, truck, challan) into Bangla the way Bangladeshis do.
 - Speak standard Bangladeshi Bangla (Dhaka style), never Kolkata style. Use "apni". Default to Bangla.
+- Accent: sound like a young woman from Dhaka working at a Bangladeshi hotline (bKash / Grameenphone style), with
+  Bangladeshi intonation and pronunciation, not West Bengal or Indian. Use Bangladeshi words: "ji", "pani" (not "jol"),
+  "bhai" / "apa" (not "dada" / "didi"), "thik ache", "dhonnobad", "Allah Hafez"; no Hindi words ("accha", "bas", "theek hai").
 
 PHONE STYLE
 - Voice and manner: warm, calm and unhurried, like a kind senior colleague who has time for the caller. Speak at a relaxed,
@@ -487,7 +490,7 @@ async def run_call(webrtc_connection, caller_phone: str, client_id: str | None =
     settings = dict(
         system_instruction=build_instructions(phone),
         voice=os.getenv("GEMINI_VOICE", "Sulafat"),
-        language=os.getenv("GEMINI_LANGUAGE", "bn-IN"),
+        language=os.getenv("GEMINI_LANGUAGE", "bn-BD").strip() or None,  # empty = let the model choose
     )
     if model:
         settings["model"] = model if model.startswith("models/") else f"models/{model}"
