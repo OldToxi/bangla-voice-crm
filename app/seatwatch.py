@@ -62,9 +62,9 @@ def _venue(vid):
     return VENUES.get(vid[:8], (f"venue {vid[:8]}", "?", ""))
 
 
-def _branch_url(vid):
-    slug = _venue(vid)[2]
-    return f"https://starcineplex.com/branches/{slug}" if slug else "https://starcineplex.com/showtimes"
+def _seats_url(show_id):
+    """Direct link to this exact show's seat-selection page."""
+    return f"https://starcineplex.com/shows/{show_id}/seats"
 
 
 def _get_json(url):
@@ -73,9 +73,19 @@ def _get_json(url):
         return json.load(r)
 
 
-def _open_seats(show_id):
-    a = _get_json(f"{API}/shows/{show_id}/availability")
-    return [x["label"] for x in a.get("seats", []) if x.get("status") == "Available"]
+def _seat_status(show_id):
+    """Live free seats for one show, or None if it can't be read. The
+    /availability endpoint is authoritative; the show list's availableSeats
+    count can be stale, so we never report based on it."""
+    try:
+        a = _get_json(f"{API}/shows/{show_id}/availability")
+    except Exception as e:
+        _log(f"availability failed for {show_id[:8]}: {e}")
+        return None
+    seats = a.get("seats")
+    if not isinstance(seats, list):
+        return None
+    return [x["label"] for x in seats if x.get("status") == "Available"]
 
 
 def _telegram(token, chat, text):
@@ -101,10 +111,18 @@ def _loop(token, chat, movie_id, cities, min_seats, fmt, interval):
                      and (not cities or _venue(s["venueId"])[1].lower() in cities)
                      and (not fmt or s["format"].upper() == fmt)]
             for s in shows:
-                if s.get("availableSeats", 0) < min_seats:
+                seats = _seat_status(s["id"])          # authoritative live check
+                if seats is None:                      # couldn't read -> claim nothing
                     continue
-                seats = _open_seats(s["id"])
-                time.sleep(0.4)
+                time.sleep(0.25)
+                if len(seats) < min_seats:
+                    alerted.pop(s["id"], None)
+                    continue
+                # Re-verify right before alerting, so seats taken mid-cycle are
+                # never reported.
+                confirmed = _seat_status(s["id"])
+                if confirmed is not None:
+                    seats = confirmed
                 if len(seats) < min_seats:
                     alerted.pop(s["id"], None)
                     continue
@@ -114,11 +132,14 @@ def _loop(token, chat, movie_id, cities, min_seats, fmt, interval):
                     continue
                 name = _venue(s["venueId"])[0]
                 when = datetime.strptime(f"{s['date']} {s['time']}", "%Y-%m-%d %H:%M").strftime("%a %d %b, %I:%M %p")
-                _log(f"OPEN: {name} | {when} {s['format']} | {', '.join(seats)}")
+                seats_sorted = sorted(seats)
+                now = datetime.now().strftime("%I:%M %p")
+                _log(f"OPEN: {name} | {when} {s['format']} | {', '.join(seats_sorted)} | {_seats_url(s['id'])}")
                 _telegram(token, chat,
-                          f"\U0001F3AC Avengers: Doomsday — {len(seats)} seats free\n"
+                          f"\U0001F3AC Avengers: Doomsday — {len(seats)} seat(s) free (as of {now})\n"
                           f"{name}\n{when} ({s['format']})\n"
-                          f"Seats: {', '.join(seats)}\n{_branch_url(s['venueId'])}")
+                          f"Seats: {', '.join(seats_sorted)}\n{_seats_url(s['id'])}\n"
+                          f"Book fast — seats can be taken within minutes.")
         except Exception as e:
             _log(f"check failed: {e}")
         time.sleep(interval)
