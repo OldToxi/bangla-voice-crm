@@ -36,7 +36,6 @@ load_dotenv(APP_DIR.parent / ".env", override=True)
 from pipecat.transports.smallwebrtc.request_handler import SmallWebRTCRequest, SmallWebRTCRequestHandler  # noqa: E402
 
 import crm_db  # noqa: E402
-import seatwatch  # noqa: E402  (optional side task; no-op unless TG_BOT_TOKEN is set)
 from agent import ACTIVE_CALLS, run_call, run_ws_call  # noqa: E402
 from tracker import bus, tracker  # noqa: E402
 
@@ -47,7 +46,6 @@ call_tasks: set[asyncio.Task] = set()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     crm_db.init_db()
-    seatwatch.start()  # no-op unless TG_BOT_TOKEN/TG_CHAT_ID are set
     yield
     for t in list(call_tasks):
         t.cancel()
