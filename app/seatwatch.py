@@ -26,7 +26,9 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import date, datetime
+from datetime import datetime, timedelta, timezone
+
+DHAKA = timezone(timedelta(hours=6))  # show times are Dhaka local; the server runs on UTC
 
 API = "https://api.kichole.com/inventory/api"
 DEFAULT_MOVIE_ID = "644a3bb9-0dca-4b45-87b4-f86c90936dc5"  # Avengers: Doomsday
@@ -55,7 +57,7 @@ _started = False
 
 
 def _log(msg):
-    print(f"[seatwatch {datetime.now():%H:%M:%S}] {msg}", flush=True)
+    print(f"[seatwatch {datetime.now(DHAKA):%H:%M:%S}] {msg}", flush=True)
 
 
 def _venue(vid):
@@ -101,6 +103,17 @@ def _telegram(token, chat, text):
             _log(f"telegram send to {chat_id} failed: {e}")
 
 
+def _still_bookable(s, now):
+    """True only if the show hasn't started and online sales are still open.
+    The API keeps past shows as "Selling", so the date alone is not enough."""
+    try:
+        start = datetime.strptime(f"{s['date']} {s['time']}", "%Y-%m-%d %H:%M").replace(tzinfo=DHAKA)
+    except Exception:
+        return False
+    cutoff = s.get("effectiveOnlineSalesCutoffMinutes") or 0
+    return now < start - timedelta(minutes=cutoff)
+
+
 def _loop(token, chat, movie_id, cities, min_seats, fmt, interval):
     _log(f"watching (cities={sorted(cities) or 'all'}, min_seats={min_seats}, "
          f"format={fmt or 'any'}, every {interval}s)")
@@ -108,10 +121,10 @@ def _loop(token, chat, movie_id, cities, min_seats, fmt, interval):
     alerted = {}
     while True:
         try:
-            today = date.today().isoformat()
+            now = datetime.now(DHAKA)
             shows = [s for s in _get_json(f"{API}/shows?movieId={movie_id}")
                      if s.get("movieId") == movie_id and s.get("status") == "Selling"
-                     and s["date"] >= today
+                     and _still_bookable(s, now)
                      and (not cities or _venue(s["venueId"])[1].lower() in cities)
                      and (not fmt or s["format"].upper() == fmt)]
             for s in shows:
@@ -137,7 +150,7 @@ def _loop(token, chat, movie_id, cities, min_seats, fmt, interval):
                 name = _venue(s["venueId"])[0]
                 when = datetime.strptime(f"{s['date']} {s['time']}", "%Y-%m-%d %H:%M").strftime("%a %d %b, %I:%M %p")
                 seats_sorted = sorted(seats)
-                now = datetime.now().strftime("%I:%M %p")
+                now = datetime.now(DHAKA).strftime("%I:%M %p")
                 _log(f"OPEN: {name} | {when} {s['format']} | {', '.join(seats_sorted)} | {_seats_url(s['id'])}")
                 _telegram(token, chat,
                           f"\U0001F3AC Avengers: Doomsday — {len(seats)} seat(s) free (as of {now})\n"
