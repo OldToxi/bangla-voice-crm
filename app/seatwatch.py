@@ -89,12 +89,16 @@ def _seat_status(show_id):
 
 
 def _telegram(token, chat, text):
-    data = urllib.parse.urlencode({"chat_id": chat, "text": text,
-                                   "disable_web_page_preview": "true"}).encode()
-    try:
-        urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data, timeout=20)
-    except Exception as e:
-        _log(f"telegram send failed: {e}")
+    """Send to every chat id in TG_CHAT_ID (comma-separated)."""
+    for chat_id in (c.strip() for c in chat.split(",")):
+        if not chat_id:
+            continue
+        data = urllib.parse.urlencode({"chat_id": chat_id, "text": text,
+                                       "disable_web_page_preview": "true"}).encode()
+        try:
+            urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", data, timeout=20)
+        except Exception as e:
+            _log(f"telegram send to {chat_id} failed: {e}")
 
 
 def _loop(token, chat, movie_id, cities, min_seats, fmt, interval):
